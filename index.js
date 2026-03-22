@@ -32,8 +32,8 @@ function toXMLTVDate(dateStr, timeStr) {
   );
 }
 
-// --- 3. ADD MINUTES TO AN XMLTV TIMESTAMP (for match end time) ---
-function addMinutes(xmltvDate, mins) {
+// --- 3. ADD OR SUBTRACT MINUTES FROM AN XMLTV TIMESTAMP ---
+function shiftMinutes(xmltvDate, mins) {
   const base = xmltvDate.replace(' +0000', '');
   const y  = base.slice(0, 4),  mo = base.slice(4, 6),  d  = base.slice(6, 8);
   const h  = base.slice(8, 10), mi = base.slice(10, 12), s  = base.slice(12, 14);
@@ -86,23 +86,41 @@ async function generateEPG() {
 
   xml += `\n`;
 
-  // One <programme> block per match
+  // Three <programme> blocks per match
   for (const event of events) {
     if (!event.dateEvent || !event.strTime) {
       console.log(`Skipping ${event.strEvent} - missing date/time`);
       continue;
     }
 
-    const channelId = `laliga-match-${event.idEvent}`;
-    const start     = toXMLTVDate(event.dateEvent, event.strTime);
-    const stop      = addMinutes(start, 120);
-    const title     = escapeXML(`${event.strHomeTeam} vs ${event.strAwayTeam}`);
-    const desc      = escapeXML(`La Liga - ${event.strEvent} | ${event.dateEvent}`);
-    const thumb     = event.strThumb || '';
+    const channelId  = `laliga-match-${event.idEvent}`;
+    const matchStart = toXMLTVDate(event.dateEvent, event.strTime);
+    const matchEnd   = shiftMinutes(matchStart, 120);   // match lasts 2 hours
+    const preStart   = shiftMinutes(matchStart, -720);  // 12 hours before kickoff
+    const postEnd    = shiftMinutes(matchEnd, 720);     // 12 hours after match ends
+    const title      = escapeXML(`${event.strHomeTeam} vs ${event.strAwayTeam}`);
+    const thumb      = event.strThumb || '';
 
-    xml += `  <programme start="${start}" stop="${stop}" channel="${channelId}">\n`;
+    // --- Block 1: Next Match (12 hours before kickoff) ---
+    xml += `  <programme start="${preStart}" stop="${matchStart}" channel="${channelId}">\n`;
+    xml += `    <title lang="es">Next Match: ${title}</title>\n`;
+    xml += `    <desc lang="es">Up next: La Liga - ${title} | ${event.dateEvent}</desc>\n`;
+    xml += `    <category lang="en">Football</category>\n`;
+    if (thumb) xml += `    <icon src="${thumb}" />\n`;
+    xml += `  </programme>\n\n`;
+
+    // --- Block 2: The Match ---
+    xml += `  <programme start="${matchStart}" stop="${matchEnd}" channel="${channelId}">\n`;
     xml += `    <title lang="es">${title}</title>\n`;
-    xml += `    <desc lang="es">${desc}</desc>\n`;
+    xml += `    <desc lang="es">La Liga - ${title} | ${event.dateEvent}</desc>\n`;
+    xml += `    <category lang="en">Football</category>\n`;
+    if (thumb) xml += `    <icon src="${thumb}" />\n`;
+    xml += `  </programme>\n\n`;
+
+    // --- Block 3: Match Ended (12 hours after match ends) ---
+    xml += `  <programme start="${matchEnd}" stop="${postEnd}" channel="${channelId}">\n`;
+    xml += `    <title lang="es">Match Ended: ${title}</title>\n`;
+    xml += `    <desc lang="es">The match has ended. La Liga - ${title} | ${event.dateEvent}</desc>\n`;
     xml += `    <category lang="en">Football</category>\n`;
     if (thumb) xml += `    <icon src="${thumb}" />\n`;
     xml += `  </programme>\n\n`;
